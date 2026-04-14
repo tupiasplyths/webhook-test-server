@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Webhook Tester</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h1>Webhook Tester</h1>
+                <button id="btn-create" class="btn btn-primary">+ New Webhook</button>
+            </div>
+            <div id="webhook-list" class="webhook-list">
+                <p class="empty-state">No webhooks yet. Create one to get started.</p>
+            </div>
+        </aside>
+        <main class="main">
+            <div id="no-selection" class="no-selection">
+                <p>Select or create a webhook to get started</p>
+            </div>
+            <div id="webhook-detail" class="webhook-detail hidden">
+                <div class="detail-header">
+                    <div class="detail-info">
+                        <h2 id="detail-name"></h2>
+                        <span id="detail-url" class="url-badge"></span>
+                        <button id="btn-copy-url" class="btn btn-sm" title="Copy URL">Copy</button>
+                        <button id="btn-delete" class="btn btn-sm btn-danger">Delete</button>
+                    </div>
+                </div>
+                <div class="tabs">
+                    <button class="tab active" data-tab="requests">Requests</button>
+                    <button class="tab" data-tab="script">Script</button>
+                </div>
+                <div id="tab-requests" class="tab-content active">
+                    <div class="requests-toolbar">
+                        <button id="btn-clear-requests" class="btn btn-sm">Clear</button>
+                        <span id="requests-count" class="requests-count"></span>
+                    </div>
+                    <div id="requests-list" class="requests-list">
+                        <p class="empty-state">No requests received yet.</p>
+                    </div>
+                    <div id="request-detail" class="request-detail hidden">
+                        <div class="request-detail-header">
+                            <span id="req-detail-method" class="method-badge"></span>
+                            <span id="req-detail-time"></span>
+                        </div>
+                        <div class="request-section">
+                            <h4>Headers</h4>
+                            <pre id="req-detail-headers" class="code-block"></pre>
+                        </div>
+                        <div class="request-section">
+                            <h4>Query Params</h4>
+                            <pre id="req-detail-query" class="code-block"></pre>
+                        </div>
+                        <div class="request-section">
+                            <h4>Body</h4>
+                            <pre id="req-detail-body" class="code-block"></pre>
+                        </div>
+                    </div>
+                </div>
+                <div id="tab-script" class="tab-content">
+                    <div class="script-toolbar">
+                        <button id="btn-save-script" class="btn btn-primary btn-sm">Save</button>
+                        <button id="btn-reset-script" class="btn btn-sm">Reset to Default</button>
+                    </div>
+                    <p class="script-help">
+                        The <code>request</code> object has: <code>.method</code>, <code>.headers</code>, <code>.body</code>, <code>.query</code>.<br>
+                        Return an object with <code>status</code>, <code>body</code>, and optionally <code>headers</code>.
+                    </p>
+                    <div id="script-editor" class="script-editor"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+    <div id="toast" class="toast hidden"></div>
+    <script type="module" src="app.js"></script>
+</body>
+</html>
