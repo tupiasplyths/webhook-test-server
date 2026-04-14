@@ -1,7 +1,76 @@
+let cmModules = null;
+
+async function loadCM() {
+    if (cmModules) return cmModules;
+    const results = await Promise.all([
+        import('https://esm.sh/codemirror@6?bundle').catch(() => null),
+        import('https://esm.sh/@codemirror/view@6').catch(() => null),
+        import('https://esm.sh/@codemirror/state@6').catch(() => null),
+        import('https://esm.sh/@codemirror/language@6').catch(() => null),
+        import('https://esm.sh/@codemirror/commands@6').catch(() => null),
+        import('https://esm.sh/@codemirror/lang-javascript@6').catch(() => null),
+        import('https://esm.sh/@codemirror/theme-one-dark@6').catch(() => null),
+        import('https://esm.sh/@codemirror/autocomplete@6').catch(() => null),
+        import('https://esm.sh/@codemirror/search@6').catch(() => null),
+        import('https://esm.sh/@codemirror/lint@6').catch(() => null),
+    ]);
+    const [cmPkg, viewPkg, statePkg, langPkg, cmdPkg, jsPkg, themePkg, autoPkg, searchPkg, lintPkg] = results;
+
+    if (!viewPkg || !statePkg) return null;
+
+    const { EditorView, keymap, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, drawSelection, highlightActiveLine } = viewPkg;
+    const { EditorState } = statePkg;
+    const { indentOnInput, bracketMatching, foldGutter } = langPkg || {};
+    const { defaultKeymap, historyKeymap, indentWithTab, history } = cmdPkg || {};
+    const { javascript } = jsPkg || {};
+    const { oneDark } = themePkg || {};
+    const { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } = autoPkg || {};
+    const { highlightSelectionMatches, searchKeymap } = searchPkg || {};
+    const { lintKeymap } = lintPkg || {};
+
+    let basicSetup;
+    if (cmPkg && cmPkg.basicSetup) {
+        basicSetup = cmPkg.basicSetup;
+    } else {
+        const exts = [];
+        if (lineNumbers) exts.push(lineNumbers());
+        if (highlightActiveLineGutter) exts.push(highlightActiveLineGutter());
+        if (highlightSpecialChars) exts.push(highlightSpecialChars());
+        if (history) exts.push(history());
+        if (foldGutter) exts.push(foldGutter());
+        if (drawSelection) exts.push(drawSelection());
+        if (EditorState && EditorState.allowMultipleSelections) exts.push(EditorState.allowMultipleSelections.of(true));
+        if (indentOnInput) exts.push(indentOnInput());
+        if (bracketMatching) exts.push(bracketMatching());
+        if (closeBrackets) exts.push(closeBrackets());
+        if (autocompletion) exts.push(autocompletion());
+        if (highlightActiveLine) exts.push(highlightActiveLine());
+        if (highlightSelectionMatches) exts.push(highlightSelectionMatches());
+        const km = [];
+        if (defaultKeymap) km.push(...defaultKeymap);
+        if (searchKeymap) km.push(...searchKeymap);
+        if (historyKeymap) km.push(...historyKeymap);
+        if (lintKeymap) km.push(...lintKeymap);
+        if (completionKeymap) km.push(...completionKeymap);
+        if (km.length) exts.push(keymap.of(km));
+        basicSetup = exts;
+    }
+
+    cmModules = {
+        EditorView, basicSetup, javascript, oneDark,
+        keymap: viewPkg.keymap, EditorState,
+        indentWithTab,
+        rectangularSelection: viewPkg.rectangularSelection,
+        crosshairCursor: viewPkg.crosshairCursor,
+    };
+    return cmModules;
+}
+
 const API = '/api/webhooks';
 let currentWebhookId = null;
 let currentTab = 'requests';
 let pollTimer = null;
+let editorView = null;
 
 function $(sel) { return document.querySelector(sel); }
 function $$(sel) { return document.querySelectorAll(sel); }
@@ -28,6 +97,46 @@ async function api(path, opts = {}) {
         console.error('Failed to parse JSON', t);
         return null;
     }
+}
+
+async function createEditor() {
+    const container = $('#script-editor');
+    if (editorView) {
+        editorView.destroy();
+    }
+
+    const cm = await loadCM();
+    if (!cm.EditorView || !cm.EditorState) {
+        container.innerHTML = '<p class="empty-state">Failed to load code editor. Check your network connection.</p>';
+        return null;
+    }
+
+    const saveBinding = cm.keymap.of([{
+        key: 'Mod-s',
+        run: () => { saveScript(); return true; },
+        preventDefault: true,
+    }]);
+
+    const extensions = [cm.basicSetup];
+    if (cm.javascript) extensions.push(cm.javascript());
+    if (cm.oneDark) extensions.push(cm.oneDark);
+    extensions.push(cm.keymap.of([cm.indentWithTab]));
+    if (cm.rectangularSelection) extensions.push(cm.rectangularSelection());
+    if (cm.crosshairCursor) extensions.push(cm.crosshairCursor());
+    extensions.push(saveBinding);
+    extensions.push(cm.EditorView.lineWrapping);
+
+    const state = cm.EditorState.create({
+        doc: '',
+        extensions,
+    });
+
+    editorView = new cm.EditorView({
+        state,
+        parent: container,
+    });
+
+    return editorView;
 }
 
 async function loadWebhooks() {
@@ -101,12 +210,17 @@ async function loadDetail() {
 async function loadScript() {
     const data = await api(`${API}/${currentWebhookId}/script`);
     if (data) {
-        $('#script-editor').value = data.script;
+        if (editorView) {
+            editorView.dispatch({
+                changes: { from: 0, to: editorView.state.doc.length, insert: data.script || '' },
+            });
+        }
     }
 }
 
 async function saveScript() {
-    const script = $('#script-editor').value;
+    if (!editorView || !currentWebhookId) return;
+    const script = editorView.state.doc.toString();
     await api(`${API}/${currentWebhookId}/script`, {
         method: 'PUT',
         body: JSON.stringify({ script }),
@@ -122,7 +236,11 @@ return {
   status: 200,
   body: "Received " + method + " request. Body: " + body
 };`;
-    $('#script-editor').value = defaultScript;
+    if (editorView) {
+        editorView.dispatch({
+            changes: { from: 0, to: editorView.state.doc.length, insert: defaultScript },
+        });
+    }
     await saveScript();
 }
 
@@ -230,14 +348,17 @@ function copyUrl() {
     navigator.clipboard.writeText(url).then(() => showToast('URL copied!'));
 }
 
-function switchTab(tab) {
+async function switchTab(tab) {
     currentTab = tab;
     $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
     $$('.tab-content').forEach(tc => tc.classList.remove('active'));
     $(`#tab-${tab}`).classList.add('active');
 
     if (tab === 'script') {
-        loadScript();
+        if (!editorView) {
+            await createEditor();
+        }
+        await loadScript();
         stopPolling();
     } else {
         loadRequests();
